@@ -1,0 +1,171 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RequestStatus {
+  pending_approval
+  approved
+  rejected
+  granted
+  recycled
+}
+
+enum ApprovalStatus {
+  pending
+  approved
+  rejected
+}
+
+enum GrantStatus {
+  active
+  expired
+  recycled
+}
+
+enum UserRole {
+  employee
+  manager
+  auditor
+}
+
+enum ProviderAction {
+  grant
+  revoke
+}
+
+model User {
+  id              String    @id @default(cuid())
+  email           String    @unique
+  password        String
+  name            String
+  role            UserRole  @default(employee)
+  department      String?
+  managerId       String?
+  
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  
+  manager         User?     @relation("ManagerTeam", fields: [managerId], references: [id])
+  teamMembers     User[]    @relation("ManagerTeam")
+  
+  requests        AccessRequest[]
+  approvalTasks   ApprovalTask[]
+  grants          Grant[]
+  
+  @@map("users")
+}
+
+model System {
+  id              String    @id @default(cuid())
+  name            String
+  code            String    @unique
+  description     String?
+  isActive        Boolean   @default(true)
+  
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  
+  permissions     PermissionItem[]
+  
+  @@map("systems")
+}
+
+model PermissionItem {
+  id              String    @id @default(cuid())
+  name            String
+  code            String
+  description     String?
+  systemId        String
+  isActive        Boolean   @default(true)
+  
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  
+  system          System    @relation(fields: [systemId], references: [id], onDelete: Cascade)
+  
+  requests        AccessRequest[]
+  grants          Grant[]
+  
+  @@unique([code, systemId])
+  @@map("permission_items")
+}
+
+model AccessRequest {
+  id              String          @id @default(cuid())
+  userId          String
+  permissionId    String
+  reason          String
+  requestDate     DateTime        @default(now())
+  status          RequestStatus   @default(pending_approval)
+  durationDays    Int             @default(7)
+  
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  
+  user            User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  permission      PermissionItem  @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  
+  approvalTasks   ApprovalTask[]
+  grant           Grant?
+  
+  @@map("access_requests")
+}
+
+model ApprovalTask {
+  id              String          @id @default(cuid())
+  requestId       String
+  approverId      String
+  status          ApprovalStatus  @default(pending)
+  comment         String?
+  approvedAt      DateTime?
+  
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  
+  request         AccessRequest   @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  approver        User            @relation(fields: [approverId], references: [id], onDelete: Cascade)
+  
+  @@unique([requestId, approverId])
+  @@map("approval_tasks")
+}
+
+model Grant {
+  id              String        @id @default(cuid())
+  requestId       String        @unique
+  userId          String
+  permissionId    String
+  grantedAt       DateTime      @default(now())
+  expiresAt       DateTime
+  status          GrantStatus   @default(active)
+  recycledAt      DateTime?
+  
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  
+  request         AccessRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  permission      PermissionItem @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  
+  @@map("grants")
+}
+
+model ProviderLog {
+  id              String          @id @default(cuid())
+  grantId         String?
+  permissionId    String?
+  userId          String
+  action          ProviderAction
+  externalId      String?
+  errorMessage    String?
+  success         Boolean
+  rawResponse     String?
+  
+  createdAt       DateTime        @default(now())
+  
+  @@map("provider_logs")
+}
